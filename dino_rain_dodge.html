@@ -258,38 +258,22 @@
   let hellGateX = 520;
   let markers = [];
 
-  function makeShelter(startX, forceType) {
-    // Scaffolding only unlocks after 400m
-    const allowScaffold = distance >= 400;
-    const type = forceType || (allowScaffold && Math.random() < 0.42 ? 'scaffold' : 'tree');
-    if (type === 'tree') {
-      const canopyRx = 46 + Math.random() * 16;
-      const canopyRy = 30 + Math.random() * 8;
-      const canopyY = GROUND_Y - 148 - Math.random() * 12;
-      return {
-        type: 'tree',
-        x: startX + canopyRx, // tree center
-        left: startX,
-        right: startX + canopyRx * 2,
-        trunkW: 13 + Math.round(Math.random() * 4),
-        canopyY,
-        canopyRx,
-        canopyRy,
-        leafColor: Math.random() > 0.5 ? '#2f855a' : '#276749',
-        highlightColor: '#48bb78'
-      };
-    }
-    const w = 135 + Math.round(Math.random() * 65);
-    const roofY = GROUND_Y - 154;
-    const roofH = 22;
+  function makeShelter(startX) {
+    // Trees only — canopy size varies for visual variety
+    const canopyRx = 46 + Math.random() * 16;
+    const canopyRy = 30 + Math.random() * 8;
+    const canopyY = GROUND_Y - 148 - Math.random() * 12;
     return {
-      type: 'scaffold',
-      x: startX,
+      type: 'tree',
+      x: startX + canopyRx,
       left: startX,
-      right: startX + w,
-      w,
-      roofY,
-      roofH
+      right: startX + canopyRx * 2,
+      trunkW: 13 + Math.round(Math.random() * 4),
+      canopyY,
+      canopyRx,
+      canopyRy,
+      leafColor: Math.random() > 0.5 ? '#2f855a' : '#276749',
+      highlightColor: '#48bb78'
     };
   }
 
@@ -345,8 +329,7 @@
     shelters = [];
     let curX = 160;
     for (let i = 0; i < 5; i++) {
-      // Always start with trees only (no scaffolding until 400m)
-      const s = makeShelter(curX, 'tree');
+      const s = makeShelter(curX);
       shelters.push(s);
       curX = s.right + 135 + Math.random() * 120;
     }
@@ -505,7 +488,7 @@
       }
     }
 
-    // Scroll trees and NYC construction scaffolding along the sidewalk
+    // Scroll sidewalk trees; gap between trees grows with distance (harder to find cover)
     let maxShelterRight = -Infinity;
     for (const s of shelters) {
       s.x -= dx;
@@ -515,7 +498,9 @@
     }
     for (let i = 0; i < shelters.length; i++) {
       if (shelters[i].right < -40) {
-        const nextStart = Math.max(W + 60, maxShelterRight + 135 + Math.random() * 130);
+        // Gap starts at 120px and grows to 420px by 800m, then stays wide
+        const minGap = Math.min(120 + distance * 0.37, 420);
+        const nextStart = Math.max(W + 60, maxShelterRight + minGap + Math.random() * 100);
         const nextS = makeShelter(nextStart);
         shelters[i] = nextS;
         maxShelterRight = nextS.right;
@@ -566,20 +551,14 @@
       d.x -= rainDriftX * dt;
       d.y += d.vy * dt;
 
-      // Trees and construction scaffolding provide overhead rain cover
+      // Trees provide overhead rain cover
       let blockedByShelter = false;
       for (const s of shelters) {
-        if (s.type === 'tree') {
-          const nx = (d.x - s.x) / s.canopyRx;
-          const ny = (d.y - s.canopyY) / s.canopyRy;
-          if (nx * nx + ny * ny <= 1) {
-            addSplash(d.x, d.y);
-            raindrops.splice(i, 1);
-            blockedByShelter = true;
-            break;
-          }
-        } else if (d.x >= s.x && d.x <= s.x + s.w && d.y >= s.roofY && d.y <= s.roofY + s.roofH) {
-          addSplash(d.x, s.roofY);
+        // Tree canopy blocks rain using ellipse test
+        const nx = (d.x - s.x) / s.canopyRx;
+        const ny = (d.y - s.canopyY) / s.canopyRy;
+        if (nx * nx + ny * ny <= 1) {
+          addSplash(d.x, d.y);
           raindrops.splice(i, 1);
           blockedByShelter = true;
           break;
@@ -650,18 +629,23 @@
     const x = Math.round(dog.x);
     const y = Math.round(dog.y);
 
-    // 4 × 256px transparent sheet: idle, walk, sniff, sprint. The source art
-    // is already flipped to face the direction of travel (right).
+    // 5 × 256px transparent sheet: idle, walk, sprint, sit, jump. The
+    // source art is already flipped to face the direction of travel (right).
     if (dogSpriteReady) {
       let frame = 0;
       if (!dog.isGrounded) {
-        frame = 3;
+        frame = 4; // horizontal-leg airborne pose
       } else if (gameState === 'PLAYING' && !isStopped) {
-        frame = Math.sin(dog.runCycle) > 0 ? 1 : 3;
+        frame = Math.sin(dog.runCycle) > 0 ? 1 : 2;
       } else if (isStopped) {
-        frame = 2;
+        frame = 3; // sitting while stopped
       }
-      ctx.drawImage(dogSprite, frame * 256, 0, 256, 256, x - 13, y - 94, 96, 96);
+      // The seated source pose is portrait-shaped, so display it larger while
+      // keeping its paws on the same ground line as every running frame.
+      const displaySize = frame === 3 ? 130 : 96;
+      const displayX = x + 35 - displaySize / 2;
+      const displayY = y - 1 - displaySize * (248 / 256);
+      ctx.drawImage(dogSprite, frame * 256, 0, 256, 256, displayX, displayY, displaySize, displaySize);
       return;
     }
 
@@ -880,66 +864,26 @@
   }
 
   function drawShelterSupports(s) {
-    if (s.type === 'tree') {
-      // Tree pit grate on sidewalk + trunk
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(s.x - 16, GROUND_Y + 2, 32, 8);
-      ctx.fillStyle = '#744210';
-      ctx.fillRect(s.x - s.trunkW / 2, s.canopyY, s.trunkW, GROUND_Y + 4 - s.canopyY);
-      ctx.fillStyle = '#5f370e';
-      ctx.fillRect(s.x - s.trunkW / 2, s.canopyY, 4, GROUND_Y + 4 - s.canopyY);
-      return;
-    }
-
-    // NYC green sidewalk shed steel pipe supports & cross-braces (behind dog)
-    const pipeTop = s.roofY + s.roofH;
-    const pipeBot = GROUND_Y + 4;
-    const postCount = Math.max(2, Math.round(s.w / 62) + 1);
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 2;
-    for (let i = 0; i < postCount; i++) {
-      const px = s.x + 8 + (i * (s.w - 16)) / (postCount - 1);
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(px - 2, pipeTop, 5, pipeBot - pipeTop);
-      if (i < postCount - 1) {
-        const nextPx = s.x + 8 + ((i + 1) * (s.w - 16)) / (postCount - 1);
-        ctx.beginPath();
-        ctx.moveTo(px, pipeTop + 8);
-        ctx.lineTo(nextPx, pipeTop + 34);
-        ctx.moveTo(nextPx, pipeTop + 8);
-        ctx.lineTo(px, pipeTop + 34);
-        ctx.stroke();
-      }
-    }
+    // Tree pit grate on sidewalk + trunk
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(s.x - 16, GROUND_Y + 2, 32, 8);
+    ctx.fillStyle = '#744210';
+    ctx.fillRect(s.x - s.trunkW / 2, s.canopyY, s.trunkW, GROUND_Y + 4 - s.canopyY);
+    ctx.fillStyle = '#5f370e';
+    ctx.fillRect(s.x - s.trunkW / 2, s.canopyY, 4, GROUND_Y + 4 - s.canopyY);
   }
 
   function drawShelterRoof(s) {
-    if (s.type === 'tree') {
-      ctx.fillStyle = s.leafColor;
-      ctx.beginPath();
-      ctx.ellipse(s.x, s.canopyY, s.canopyRx, s.canopyRy, 0, 0, Math.PI * 2);
-      ctx.fill();
+    // Tree canopy
+    ctx.fillStyle = s.leafColor;
+    ctx.beginPath();
+    ctx.ellipse(s.x, s.canopyY, s.canopyRx, s.canopyRy, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-      ctx.fillStyle = s.highlightColor;
-      ctx.beginPath();
-      ctx.ellipse(s.x - s.canopyRx * 0.22, s.canopyY - s.canopyRy * 0.22, s.canopyRx * 0.62, s.canopyRy * 0.55, 0, 0, Math.PI * 2);
-      ctx.fill();
-      return;
-    }
-
-    // Classic NYC green construction scaffolding / sidewalk shed deck
-    ctx.fillStyle = '#14532d';
-    ctx.fillRect(s.x, s.roofY, s.w, s.roofH);
-    // Corrugated top parapet + yellow caution trim
-    ctx.fillStyle = '#166534';
-    ctx.fillRect(s.x - 2, s.roofY - 5, s.w + 4, 7);
-    ctx.fillStyle = '#eab308';
-    ctx.fillRect(s.x, s.roofY + s.roofH - 4, s.w, 3);
-    // Vertical panel ribs
-    ctx.fillStyle = '#052e16';
-    for (let rx = s.x + 12; rx < s.x + s.w - 6; rx += 18) {
-      ctx.fillRect(rx, s.roofY + 2, 2, s.roofH - 7);
-    }
+    ctx.fillStyle = s.highlightColor;
+    ctx.beginPath();
+    ctx.ellipse(s.x - s.canopyRx * 0.22, s.canopyY - s.canopyRy * 0.22, s.canopyRx * 0.62, s.canopyRy * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   function draw() {
@@ -961,7 +905,7 @@
     drawElevatedSubway();
     ctx.restore();
 
-    // Mid-ground Astoria rowhouses & storefronts (translucent so raindrops & scaffolding pop)
+    // Mid-ground Astoria rowhouses & storefronts (translucent so raindrops pop)
     ctx.save();
     ctx.globalAlpha = 0.28;
     for (const b of buildings) drawBuilding(b);
@@ -973,7 +917,7 @@
     ctx.fillStyle = 'rgba(51, 65, 85, 0.5)';
     ctx.fillRect(0, GROUND_Y - 8, W, 2);
 
-    // Tree trunks & scaffolding legs behind sidewalk objects
+    // Tree trunks behind sidewalk objects
     for (const s of shelters) drawShelterSupports(s);
 
     // Distance signposts (NYC green street signs)
@@ -1007,16 +951,12 @@
       ctx.stroke();
     }
 
-    // Shelter shadows on sidewalk under trees & scaffolding
+    // Shelter shadows on sidewalk under trees
     ctx.fillStyle = 'rgba(15, 23, 42, 0.1)';
     for (const s of shelters) {
-      if (s.type === 'tree') {
-        ctx.beginPath();
-        ctx.ellipse(s.x, GROUND_Y + 14, s.canopyRx * 0.9, 6, 0, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.fillRect(s.x + 2, GROUND_Y + 6, s.w - 4, 14);
-      }
+      ctx.beginPath();
+      ctx.ellipse(s.x, GROUND_Y + 14, s.canopyRx * 0.9, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Ground poop obstacles
@@ -1039,7 +979,7 @@
     // Raindrops
     for (const d of raindrops) drawRaindrop(d);
 
-    // Tree canopies & scaffolding roofs overhead
+    // Tree canopies overhead
     for (const s of shelters) drawShelterRoof(s);
 
     // Splashes
