@@ -216,14 +216,15 @@
 
   const input = { left: false, right: false };
 
-  const dino = {
+  const dog = {
     x: 240,
     y: GROUND_Y,
-    w: 36,
-    h: 44,
-    vx: 0,
+    w: 48,
+    h: 34,
+    vy: 0,
+    isGrounded: true,
     runCycle: 0,
-    facing: 1
+    tailCycle: 0
   };
 
   let raindrops = [];
@@ -288,9 +289,12 @@
     isStopped = false;
     raindrops = [];
     splashes = [];
-    dino.x = 240;
-    dino.vx = 0;
-    dino.runCycle = 0;
+    dog.x = 240;
+    dog.y = GROUND_Y;
+    dog.vy = 0;
+    dog.isGrounded = true;
+    dog.runCycle = 0;
+    dog.tailCycle = 0;
     Object.assign(weatherState, {
       label: WEATHER_STAGES[0].label,
       intervalMult: WEATHER_STAGES[0].intervalMult,
@@ -358,7 +362,8 @@
     const dx = scrollSpeed * dt;
     worldX += dx;
     distance += dx * 0.045;
-    dino.runCycle += (scrollSpeed * 0.055) * dt;
+    dog.runCycle += (scrollSpeed * 0.055) * dt;
+    dog.tailCycle += dt * (isStopped ? 8 : 14);
 
     scoreEl.textContent = String(Math.floor(distance)).padStart(5, '0') + 'm';
     if (distance > hiScore) {
@@ -438,11 +443,11 @@
       spawnDrop();
     }
 
-    // Dino hitbox (forgiving inner box)
-    const hbX = dino.x + 7;
-    const hbY = dino.y - dino.h + 6;
-    const hbW = dino.w - 14;
-    const hbH = dino.h - 8;
+    // Dog hitbox (forgiving inner box)
+    const hbX = dog.x + 6;
+    const hbY = dog.y - dog.h + 6;
+    const hbW = dog.w - 10;
+    const hbH = dog.h - 8;
 
     // Update raindrops in camera reference frame (moving left at scrollSpeed * 0.68)
     const rainDriftX = scrollSpeed * 0.68;
@@ -498,46 +503,79 @@
     }
   }
 
-  function drawDino() {
-    const x = Math.round(dino.x);
-    const y = Math.round(dino.y);
-    const lean = input.right && !input.left ? 3 : 0;
+  function drawDog() {
+    const x = Math.round(dog.x);
+    const y = Math.round(dog.y);
+    const lean = (input.right && !input.left) ? 3 : 0;
+    const wag = gameState === 'PLAYING' ? Math.sin(dog.tailCycle) * 2.5 : 0;
 
     ctx.save();
-    ctx.fillStyle = '#535353';
 
-    // Tail
-    ctx.fillRect(x - 6, y - 24, 8, 8);
-    ctx.fillRect(x - 10, y - 28, 5, 6);
+    // Leg animation offsets
+    let backLegA = 0;
+    let backLegB = 0;
+    let frontLegA = 0;
+    let frontLegB = 0;
+    if (!dog.isGrounded) {
+      backLegA = 3;
+      backLegB = 2;
+      frontLegA = -5;
+      frontLegB = -4;
+    } else if (gameState === 'PLAYING' && !isStopped) {
+      const s = Math.sin(dog.runCycle);
+      const c = Math.cos(dog.runCycle);
+      backLegA = s > 0 ? -4 : 0;
+      backLegB = s < 0 ? -4 : 0;
+      frontLegA = c > 0 ? -4 : 0;
+      frontLegB = c < 0 ? -4 : 0;
+    }
+
+    // Far-side legs (darker shade for depth)
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(x + 9, y - 11 + backLegB, 5, 11);
+    ctx.fillRect(x + 31, y - 11 + frontLegB, 5, 11);
+
+    // Wagging tail
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(x - 2, y - 23 + wag, 7, 4);
+    ctx.fillRect(x - 5, y - 26 + wag * 1.2, 5, 4);
 
     // Torso
-    ctx.fillRect(x + 2 + lean * 0.4, y - 30, 20, 18);
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(x + 4 + lean * 0.4, y - 24, 30, 14);
+    // Cream chest / belly accent
+    ctx.fillStyle = '#fde68a';
+    ctx.fillRect(x + 12 + lean * 0.4, y - 14, 18, 4);
 
-    // Neck & Head
-    ctx.fillRect(x + 14 + lean, y - 44, 18, 15);
-    // Snout
-    ctx.fillRect(x + 28 + lean, y - 40, 8, 8);
+    // Near-side legs + paws
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(x + 6, y - 11 + backLegA, 5, 10);
+    ctx.fillRect(x + 28, y - 11 + frontLegA, 5, 10);
+    ctx.fillStyle = '#fde68a';
+    ctx.fillRect(x + 6, y - 2 + backLegA, 6, 2);
+    ctx.fillRect(x + 28, y - 2 + frontLegA, 6, 2);
+
+    // Red collar
+    ctx.fillStyle = '#e53e3e';
+    ctx.fillRect(x + 27 + lean * 0.7, y - 24, 6, 3);
+
+    // Head
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(x + 26 + lean, y - 34, 15, 13);
+
+    // Snout & muzzle
+    ctx.fillStyle = '#fde68a';
+    ctx.fillRect(x + 39 + lean, y - 29, 8, 7);
+    // Nose
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(x + 45 + lean, y - 29, 3, 3);
     // Eye
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x + 23 + lean, y - 41, 3, 3);
-    ctx.fillStyle = '#535353';
+    ctx.fillRect(x + 36 + lean, y - 31, 3, 3);
 
-    // Little arm
-    ctx.fillRect(x + 22 + lean * 0.6, y - 24, 6, 3);
-    ctx.fillRect(x + 26 + lean * 0.6, y - 24, 2, 5);
-
-    // Animated legs
-    const step = (gameState === 'PLAYING' && !isStopped) ? Math.sin(dino.runCycle) : 0;
-    const leftLegLift = step > 0 ? -4 : 0;
-    const rightLegLift = step < 0 ? -4 : 0;
-
-    // Left leg
-    ctx.fillRect(x + 6, y - 12 + leftLegLift, 5, 12);
-    ctx.fillRect(x + 6, y - 2 + leftLegLift, 8, 2);
-
-    // Right leg
-    ctx.fillRect(x + 15, y - 12 + rightLegLift, 5, 12);
-    ctx.fillRect(x + 15, y - 2 + rightLegLift, 8, 2);
+    // Floppy ear (sweeps slightly back while jumping or sprinting)
+    const earSweep = (!dog.isGrounded || lean > 0) ? -2 : 0;
+    ctx.fillStyle = '#92400e';
+    ctx.fillRect(x + 27 + lean + earSweep, y - 33, 6, 9);
 
     ctx.restore();
   }
@@ -658,8 +696,8 @@
       ctx.fill();
     }
 
-    // Dino
-    drawDino();
+    // Dog
+    drawDog();
 
     // Raindrops
     for (const d of raindrops) drawRaindrop(d);
