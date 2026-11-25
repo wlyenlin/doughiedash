@@ -127,6 +127,10 @@
   const weatherEl = document.getElementById('weather-badge');
   const btnLeft = document.getElementById('btn-left');
   const btnRight = document.getElementById('btn-right');
+  const dogSprite = new Image();
+  let dogSpriteReady = false;
+  dogSprite.addEventListener('load', () => { dogSpriteReady = true; });
+  dogSprite.src = 'assets/doughie-sprites.png';
 
   const W = canvas.width;
   const H = canvas.height;
@@ -135,6 +139,16 @@
   const GRAVITY = 1650;
 
   const WEATHER_STAGES = [
+    {
+      label: 'DRY',
+      intervalMult: 999,
+      speedMult: 0.0,
+      radiusAdd: -99,
+      skyTop: [219, 234, 254],
+      skyBot: [241, 245, 249],
+      cloudRGB: [255, 255, 255],
+      cloudAlpha: 0.72
+    },
     {
       label: 'LIGHT',
       intervalMult: 1.55,
@@ -168,13 +182,14 @@
   ];
 
   function getWeatherStage(dist) {
-    if (dist < 150) return WEATHER_STAGES[0];
-    if (dist < 400) return WEATHER_STAGES[1];
-    if (dist < 700) return WEATHER_STAGES[2];
-    const cycleDist = (dist - 700) % 750;
-    if (cycleDist < 200) return WEATHER_STAGES[0];
-    if (cycleDist < 450) return WEATHER_STAGES[1];
-    return WEATHER_STAGES[2];
+    if (dist < 120) return WEATHER_STAGES[0]; // DRY start
+    if (dist < 300) return WEATHER_STAGES[1]; // LIGHT
+    if (dist < 550) return WEATHER_STAGES[2]; // STEADY
+    if (dist < 850) return WEATHER_STAGES[3]; // HEAVY
+    const cycleDist = (dist - 850) % 750;
+    if (cycleDist < 180) return WEATHER_STAGES[1];
+    if (cycleDist < 430) return WEATHER_STAGES[2];
+    return WEATHER_STAGES[3];
   }
 
   function lerpArr(cur, target, t) {
@@ -244,7 +259,9 @@
   let markers = [];
 
   function makeShelter(startX, forceType) {
-    const type = forceType || (Math.random() < 0.58 ? 'tree' : 'scaffold');
+    // Scaffolding only unlocks after 400m
+    const allowScaffold = distance >= 400;
+    const type = forceType || (allowScaffold && Math.random() < 0.42 ? 'scaffold' : 'tree');
     if (type === 'tree') {
       const canopyRx = 46 + Math.random() * 16;
       const canopyRy = 30 + Math.random() * 8;
@@ -309,21 +326,6 @@
         w: 58 + (i % 2) * 22
       });
     }
-    // Distant low Manhattan horizon across the East River
-    skyline = [];
-    let sx = 0;
-    for (let i = 0; i < 18; i++) {
-      const w = 36 + (i % 4) * 14;
-      const h = 48 + ((i * 37) % 62);
-      skyline.push({
-        x: sx,
-        w,
-        h,
-        hasSpire: i % 6 === 2
-      });
-      sx += w + 4;
-    }
-    hellGateX = 480;
     elPillars = [];
     for (let i = 0; i < 9; i++) {
       elPillars.push({ x: i * 120 });
@@ -343,7 +345,8 @@
     shelters = [];
     let curX = 160;
     for (let i = 0; i < 5; i++) {
-      const s = makeShelter(curX, i === 0 ? 'tree' : (i === 1 ? 'scaffold' : undefined));
+      // Always start with trees only (no scaffolding until 400m)
+      const s = makeShelter(curX, 'tree');
       shelters.push(s);
       curX = s.right + 135 + Math.random() * 120;
     }
@@ -466,21 +469,7 @@
       }
     }
 
-    // Scroll distant horizon (Hell Gate Bridge & Manhattan silhouette)
-    hellGateX -= scrollSpeed * 0.05 * dt;
-    if (hellGateX < -280) hellGateX = W + 240;
-
-    let maxSkyRight = -Infinity;
-    for (const s of skyline) {
-      s.x -= scrollSpeed * 0.06 * dt;
-      if (s.x + s.w > maxSkyRight) maxSkyRight = s.x + s.w;
-    }
-    for (const s of skyline) {
-      if (s.x + s.w < -10) {
-        s.x = maxSkyRight + 4;
-        maxSkyRight = s.x + s.w;
-      }
-    }
+    // (Hell Gate Bridge removed)
 
     // Scroll elevated N/W subway viaduct & passing train
     for (const p of elPillars) {
@@ -660,6 +649,23 @@
   function drawDog() {
     const x = Math.round(dog.x);
     const y = Math.round(dog.y);
+
+    // 4 × 256px transparent sheet: idle, walk, sniff, sprint. The source art
+    // is already flipped to face the direction of travel (right).
+    if (dogSpriteReady) {
+      let frame = 0;
+      if (!dog.isGrounded) {
+        frame = 3;
+      } else if (gameState === 'PLAYING' && !isStopped) {
+        frame = Math.sin(dog.runCycle) > 0 ? 1 : 3;
+      } else if (isStopped) {
+        frame = 2;
+      }
+      ctx.drawImage(dogSprite, frame * 256, 0, 256, 256, x - 13, y - 94, 96, 96);
+      return;
+    }
+
+    // Brief loading fallback for the sprite asset.
     const lean = (input.right && !input.left) ? 3 : 0;
     const wag = gameState === 'PLAYING' ? Math.sin(dog.tailCycle) * 2.5 : 0;
 
@@ -947,12 +953,7 @@
     // Clouds
     for (const c of clouds) drawCloud(c);
 
-    // Distant East River horizon: Manhattan silhouette & Hell Gate Bridge (translucent background)
-    ctx.save();
-    ctx.globalAlpha = 0.22;
-    for (const s of skyline) drawSkylineTower(s);
-    drawHellGateBridge();
-    ctx.restore();
+
 
     // Elevated N/W subway viaduct above Astoria (translucent background)
     ctx.save();
@@ -1062,7 +1063,7 @@
       ctx.font = '15px "Courier New", monospace';
       ctx.fillText('PRESS LEFT, RIGHT, OR JUMP TO START', W / 2, H / 2 + 12);
       ctx.font = '12px "Courier New", monospace';
-      ctx.fillText('STOP UNDER TREES / SCAFFOLDING · JUMP 💩', W / 2, H / 2 + 36);
+      ctx.fillText('JUMP 💩 TO DODGE · STOP UNDER TREES FOR RAIN COVER', W / 2, H / 2 + 36);
     } else if (gameState === 'GAMEOVER') {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
       ctx.fillRect(W / 2 - 210, H / 2 - 65, 420, 125);
