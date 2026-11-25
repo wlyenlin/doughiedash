@@ -263,6 +263,21 @@
     const canopyRx = 46 + Math.random() * 16;
     const canopyRy = 30 + Math.random() * 8;
     const canopyY = GROUND_Y - 148 - Math.random() * 12;
+    // Pre-compute blob offsets so the canopy looks consistent every frame
+    const blobs = [];
+    const angles = [0, 1.1, 2.2, 3.3, 4.4, 5.5]; // 6 blobs evenly spread
+    for (let i = 0; i < 6; i++) {
+      const ang = angles[i] + (Math.random() - 0.5) * 0.6;
+      const dist = (0.3 + Math.random() * 0.42) * canopyRx;
+      blobs.push({
+        ox: Math.cos(ang) * dist,
+        oy: Math.sin(ang) * dist * 0.7,
+        r: canopyRx * (0.38 + Math.random() * 0.28)
+      });
+    }
+    // Add a central blob for fullness
+    blobs.push({ ox: 0, oy: 0, r: canopyRx * 0.52 });
+    const isDark = Math.random() > 0.5;
     return {
       type: 'tree',
       x: startX + canopyRx,
@@ -272,8 +287,11 @@
       canopyY,
       canopyRx,
       canopyRy,
-      leafColor: Math.random() > 0.5 ? '#2f855a' : '#276749',
-      highlightColor: '#48bb78'
+      blobs,
+      leafColor:      isDark ? '#276749' : '#2f855a',
+      highlightColor: isDark ? '#38a169' : '#48bb78',
+      shadowColor:    isDark ? '#1a4731' : '#22543d',
+      darkColor:      isDark ? '#1c4532' : '#276749'
     };
   }
 
@@ -328,7 +346,7 @@
     }
     shelters = [];
     let curX = 160;
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 3; i++) {
       const s = makeShelter(curX);
       shelters.push(s);
       curX = s.right + 135 + Math.random() * 120;
@@ -874,16 +892,39 @@
   }
 
   function drawShelterRoof(s) {
-    // Tree canopy
-    ctx.fillStyle = s.leafColor;
-    ctx.beginPath();
-    ctx.ellipse(s.x, s.canopyY, s.canopyRx, s.canopyRy, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // Lumpy multi-blob canopy — more natural than a single ellipse
+    // Use the tree's seed values to place 6 overlapping circles
+    const cx = s.x, cy = s.canopyY, rx = s.canopyRx, ry = s.canopyRy;
+    const blobs = s.blobs; // pre-computed offsets stored on the shelter object
 
+    // Shadow blob first (slightly darker, offset down-right)
+    ctx.fillStyle = s.shadowColor;
+    for (const b of blobs) {
+      ctx.beginPath();
+      ctx.ellipse(cx + b.ox + 4, cy + b.oy + 5, b.r * 0.92, b.r * 0.78, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Main canopy blobs
+    ctx.fillStyle = s.leafColor;
+    for (const b of blobs) {
+      ctx.beginPath();
+      ctx.ellipse(cx + b.ox, cy + b.oy, b.r, b.r * 0.82, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Bright highlight on upper-left cluster
     ctx.fillStyle = s.highlightColor;
-    ctx.beginPath();
-    ctx.ellipse(s.x - s.canopyRx * 0.22, s.canopyY - s.canopyRy * 0.22, s.canopyRx * 0.62, s.canopyRy * 0.55, 0, 0, Math.PI * 2);
-    ctx.fill();
+    for (const b of blobs.slice(0, 3)) {
+      ctx.beginPath();
+      ctx.ellipse(cx + b.ox - rx * 0.12, cy + b.oy - ry * 0.18, b.r * 0.48, b.r * 0.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Dark leaf-cluster dots for texture
+    ctx.fillStyle = s.darkColor;
+    for (const b of blobs) {
+      ctx.beginPath();
+      ctx.ellipse(cx + b.ox + rx * 0.1, cy + b.oy + ry * 0.15, b.r * 0.28, b.r * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   function draw() {
