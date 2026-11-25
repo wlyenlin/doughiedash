@@ -232,7 +232,7 @@
   let raindrops = [];
   let splashes = [];
   let obstacles = [];
-  let obstacleDistCooldown = 180;
+  let obstacleDistCooldown = 750;
   let clouds = [];
   let sidewalkJoints = [];
   let trees = [];
@@ -294,7 +294,7 @@
     raindrops = [];
     splashes = [];
     obstacles = [];
-    obstacleDistCooldown = 220;
+    obstacleDistCooldown = 750;
     dog.x = 240;
     dog.y = GROUND_Y;
     dog.vy = 0;
@@ -513,8 +513,8 @@
     obstacleDistCooldown -= dx;
     if (obstacleDistCooldown <= 0) {
       obstacles.push({ x: W + 40, y: GROUND_Y + 6 });
-      const minGap = Math.max(190, 320 - Math.min(110, distance * 0.08));
-      obstacleDistCooldown = minGap + Math.random() * 220;
+      const minGap = Math.max(680, 950 - Math.min(270, distance * 0.12));
+      obstacleDistCooldown = minGap + Math.random() * 650;
     }
 
     if (gameState === 'PLAYING') {
