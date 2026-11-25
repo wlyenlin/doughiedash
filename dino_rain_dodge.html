@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>Dino Rain Dodge</title>
+<title>Sidewalk Rain Dash</title>
 <style>
   * {
     box-sizing: border-box;
@@ -158,25 +158,51 @@
   let raindrops = [];
   let splashes = [];
   let clouds = [];
-  let pebbles = [];
+  let sidewalkJoints = [];
+  let trees = [];
+  let hills = [];
   let markers = [];
+
+  function makeTree(x) {
+    const canopyRx = 48 + Math.random() * 18;
+    const canopyRy = 32 + Math.random() * 8;
+    const canopyY = GROUND_Y - 148 - Math.random() * 14;
+    return {
+      x,
+      trunkW: 14 + Math.round(Math.random() * 4),
+      canopyY,
+      canopyRx,
+      canopyRy,
+      leafColor: Math.random() > 0.5 ? '#2f855a' : '#276749',
+      highlightColor: '#48bb78'
+    };
+  }
 
   function initScenery() {
     clouds = [];
     for (let i = 0; i < 5; i++) {
       clouds.push({
         x: i * 190 + 40,
-        y: 45 + (i % 3) * 35,
-        w: 55 + (i % 2) * 20
+        y: 35 + (i % 3) * 28,
+        w: 58 + (i % 2) * 22
       });
     }
-    pebbles = [];
-    for (let i = 0; i < 36; i++) {
-      pebbles.push({
-        x: i * 24,
-        y: GROUND_Y + 6 + (i % 4) * 7,
-        len: 4 + (i % 3) * 4
+    hills = [];
+    for (let i = 0; i < 6; i++) {
+      hills.push({
+        x: i * 180,
+        r: 95 + (i % 3) * 28
       });
+    }
+    sidewalkJoints = [];
+    for (let i = 0; i < 12; i++) {
+      sidewalkJoints.push({ x: i * 80 });
+    }
+    trees = [];
+    let tx = 240;
+    for (let i = 0; i < 5; i++) {
+      trees.push(makeTree(tx));
+      tx += 230 + Math.random() * 130;
     }
     markers = [{ x: 460, label: '100m' }];
     nextMarkerDist = 200;
@@ -263,15 +289,38 @@
       c.x -= scrollSpeed * 0.18 * dt;
       if (c.x + c.w < -20) {
         c.x = W + 30 + Math.random() * 60;
-        c.y = 40 + Math.random() * 75;
+        c.y = 35 + Math.random() * 60;
       }
     }
 
-    // Scroll ground pebbles
-    for (const p of pebbles) {
-      p.x -= dx;
-      if (p.x + p.len < 0) {
-        p.x += W + 40;
+    // Scroll distant park hills (parallax)
+    for (const h of hills) {
+      h.x -= scrollSpeed * 0.1 * dt;
+      if (h.x + h.r < -20) {
+        h.x += hills.length * 180;
+      }
+    }
+
+    // Scroll sidewalk expansion joints
+    for (const j of sidewalkJoints) {
+      j.x -= dx;
+      if (j.x < -30) {
+        j.x += sidewalkJoints.length * 80;
+      }
+    }
+
+    // Scroll trees along the verge
+    let maxTreeX = -Infinity;
+    for (const t of trees) {
+      t.x -= dx;
+      if (t.x > maxTreeX) maxTreeX = t.x;
+    }
+    for (let i = 0; i < trees.length; i++) {
+      const t = trees[i];
+      if (t.x + t.canopyRx < -40) {
+        const nextX = Math.max(W + 90, maxTreeX + 230 + Math.random() * 140);
+        trees[i] = makeTree(nextX);
+        maxTreeX = nextX;
       }
     }
 
@@ -306,6 +355,20 @@
       const d = raindrops[i];
       d.x -= rainDriftX * dt;
       d.y += d.vy * dt;
+
+      // Tree canopies provide cover by blocking raindrops overhead
+      let blockedByTree = false;
+      for (const t of trees) {
+        const nx = (d.x - t.x) / t.canopyRx;
+        const ny = (d.y - t.canopyY) / t.canopyRy;
+        if (nx * nx + ny * ny <= 1) {
+          addSplash(d.x, d.y);
+          raindrops.splice(i, 1);
+          blockedByTree = true;
+          break;
+        }
+      }
+      if (blockedByTree) continue;
 
       // Circle vs AABB collision check
       const closestX = Math.max(hbX, Math.min(d.x, hbX + hbW));
@@ -405,45 +468,98 @@
   }
 
   function drawCloud(c) {
-    ctx.fillStyle = '#e2e8f0';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
     ctx.fillRect(c.x, c.y, c.w, 10);
     ctx.fillRect(c.x + 10, c.y - 7, c.w - 22, 8);
     ctx.fillRect(c.x + 18, c.y - 12, c.w - 38, 6);
   }
 
+  function drawTreeTrunk(t) {
+    const vergeY = GROUND_Y - 12;
+    ctx.fillStyle = '#744210';
+    ctx.fillRect(t.x - t.trunkW / 2, t.canopyY, t.trunkW, vergeY - t.canopyY + 4);
+    ctx.fillStyle = '#5f370e';
+    ctx.fillRect(t.x - t.trunkW / 2, t.canopyY, 4, vergeY - t.canopyY + 4);
+  }
+
+  function drawTreeCanopy(t) {
+    // Leafy layered canopy
+    ctx.fillStyle = t.leafColor;
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.canopyY, t.canopyRx, t.canopyRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = t.highlightColor;
+    ctx.beginPath();
+    ctx.ellipse(t.x - t.canopyRx * 0.22, t.canopyY - t.canopyRy * 0.22, t.canopyRx * 0.62, t.canopyRy * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   function draw() {
-    ctx.clearRect(0, 0, W, H);
+    // Sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+    skyGrad.addColorStop(0, '#cbd5e1');
+    skyGrad.addColorStop(1, '#e2e8f0');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, GROUND_Y);
 
     // Clouds
     for (const c of clouds) drawCloud(c);
+
+    // Distant park hills
+    ctx.fillStyle = '#9ae6b4';
+    for (const h of hills) {
+      ctx.beginPath();
+      ctx.arc(h.x, GROUND_Y - 10, h.r, Math.PI, 0);
+      ctx.fill();
+    }
+
+    // Grassy verge strip behind the sidewalk
+    ctx.fillStyle = '#68a357';
+    ctx.fillRect(0, GROUND_Y - 14, W, 14);
+    ctx.fillStyle = '#4d8040';
+    ctx.fillRect(0, GROUND_Y - 14, W, 2);
+
+    // Tree trunks behind sidewalk objects
+    for (const t of trees) drawTreeTrunk(t);
 
     // Distance signposts
     ctx.font = 'bold 12px "Courier New", monospace';
     ctx.textAlign = 'center';
     for (const m of markers) {
-      ctx.fillStyle = '#888888';
-      ctx.fillRect(m.x - 1, GROUND_Y - 26, 2, 26);
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(m.x - 1, GROUND_Y - 30, 2, 22);
       ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#888888';
+      ctx.strokeStyle = '#64748b';
       ctx.lineWidth = 1.5;
-      ctx.fillRect(m.x - 22, GROUND_Y - 42, 44, 16);
-      ctx.strokeRect(m.x - 22, GROUND_Y - 42, 44, 16);
-      ctx.fillStyle = '#535353';
-      ctx.fillText(m.label, m.x, GROUND_Y - 30);
+      ctx.fillRect(m.x - 22, GROUND_Y - 46, 44, 16);
+      ctx.strokeRect(m.x - 22, GROUND_Y - 46, 44, 16);
+      ctx.fillStyle = '#334155';
+      ctx.fillText(m.label, m.x, GROUND_Y - 34);
     }
 
-    // Ground line
-    ctx.strokeStyle = '#535353';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, GROUND_Y);
-    ctx.lineTo(W, GROUND_Y);
-    ctx.stroke();
+    // Concrete sidewalk & curb
+    ctx.fillStyle = '#e7e5e4';
+    ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+    ctx.fillStyle = '#a8a29e';
+    ctx.fillRect(0, GROUND_Y, W, 4);
 
-    // Scrolling pebbles
-    ctx.fillStyle = '#888888';
-    for (const p of pebbles) {
-      ctx.fillRect(p.x, p.y, p.len, 2);
+    // Sidewalk expansion joints
+    ctx.strokeStyle = '#c7c2be';
+    ctx.lineWidth = 2;
+    for (const j of sidewalkJoints) {
+      ctx.beginPath();
+      ctx.moveTo(j.x, GROUND_Y + 4);
+      ctx.lineTo(j.x - 18, H);
+      ctx.stroke();
+    }
+
+    // Shelter shadows on sidewalk under tree canopies
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.08)';
+    for (const t of trees) {
+      ctx.beginPath();
+      ctx.ellipse(t.x, GROUND_Y + 14, t.canopyRx * 0.9, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Dino
@@ -451,6 +567,9 @@
 
     // Raindrops
     for (const d of raindrops) drawRaindrop(d);
+
+    // Tree canopies overhead
+    for (const t of trees) drawTreeCanopy(t);
 
     // Splashes
     ctx.fillStyle = '#4299e1';
@@ -460,7 +579,7 @@
 
     // Overlays
     if (gameState === 'START') {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
       ctx.fillRect(W / 2 - 220, H / 2 - 65, 440, 120);
       ctx.strokeStyle = '#535353';
       ctx.lineWidth = 2;
@@ -469,11 +588,11 @@
       ctx.fillStyle = '#535353';
       ctx.textAlign = 'center';
       ctx.font = 'bold 24px "Courier New", monospace';
-      ctx.fillText('DINO RAIN DODGE', W / 2, H / 2 - 20);
+      ctx.fillText('SIDEWALK RAIN DASH', W / 2, H / 2 - 20);
       ctx.font = '15px "Courier New", monospace';
       ctx.fillText('PRESS LEFT OR RIGHT TO START', W / 2, H / 2 + 12);
       ctx.font = '12px "Courier New", monospace';
-      ctx.fillText('STOP OR ACCELERATE TO DODGE THE RAIN', W / 2, H / 2 + 36);
+      ctx.fillText('STOP UNDER TREES OR ACCELERATE BETWEEN THEM', W / 2, H / 2 + 36);
     } else if (gameState === 'GAMEOVER') {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
       ctx.fillRect(W / 2 - 210, H / 2 - 65, 420, 125);
