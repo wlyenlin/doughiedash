@@ -743,12 +743,13 @@
     // Ground poop obstacles
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.font = '26px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+    ctx.font = '28px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
     for (const o of obstacles) {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
       ctx.beginPath();
-      ctx.ellipse(o.x, o.y + 1, 12, 4, 0, 0, Math.PI * 2);
+      ctx.ellipse(o.x, o.y + 1, 13, 4, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = '#5c3317';
       ctx.fillText('💩', o.x, o.y + 3);
     }
     ctx.textBaseline = 'alphabetic';
