@@ -101,6 +101,7 @@
 <div id="game-wrapper">
   <div id="hud">
     <div id="hi-score">HI 00000m</div>
+    <div id="weather-badge">LIGHT</div>
     <div id="score">00000m</div>
   </div>
   <canvas id="game" width="800" height="400"></canvas>
@@ -123,12 +124,82 @@
   const ctx = canvas.getContext('2d');
   const scoreEl = document.getElementById('score');
   const hiScoreEl = document.getElementById('hi-score');
+  const weatherEl = document.getElementById('weather-badge');
   const btnLeft = document.getElementById('btn-left');
   const btnRight = document.getElementById('btn-right');
 
   const W = canvas.width;
   const H = canvas.height;
   const GROUND_Y = 345;
+
+  const WEATHER_STAGES = [
+    {
+      label: 'LIGHT',
+      intervalMult: 1.55,
+      speedMult: 0.84,
+      radiusAdd: -0.8,
+      skyTop: [219, 234, 254],
+      skyBot: [241, 245, 249],
+      cloudRGB: [255, 255, 255],
+      cloudAlpha: 0.85
+    },
+    {
+      label: 'STEADY',
+      intervalMult: 1.0,
+      speedMult: 1.0,
+      radiusAdd: 0,
+      skyTop: [203, 213, 225],
+      skyBot: [226, 232, 240],
+      cloudRGB: [241, 245, 249],
+      cloudAlpha: 0.78
+    },
+    {
+      label: 'HEAVY',
+      intervalMult: 0.56,
+      speedMult: 1.28,
+      radiusAdd: 1.1,
+      skyTop: [100, 116, 139],
+      skyBot: [148, 163, 184],
+      cloudRGB: [148, 163, 184],
+      cloudAlpha: 0.72
+    }
+  ];
+
+  function getWeatherStage(dist) {
+    if (dist < 150) return WEATHER_STAGES[0];
+    if (dist < 400) return WEATHER_STAGES[1];
+    if (dist < 700) return WEATHER_STAGES[2];
+    const cycleDist = (dist - 700) % 750;
+    if (cycleDist < 200) return WEATHER_STAGES[0];
+    if (cycleDist < 450) return WEATHER_STAGES[1];
+    return WEATHER_STAGES[2];
+  }
+
+  function lerpArr(cur, target, t) {
+    return [
+      cur[0] + (target[0] - cur[0]) * t,
+      cur[1] + (target[1] - cur[1]) * t,
+      cur[2] + (target[2] - cur[2]) * t
+    ];
+  }
+
+  function rgbCss(arr, alpha) {
+    const r = Math.round(arr[0]);
+    const g = Math.round(arr[1]);
+    const b = Math.round(arr[2]);
+    return alpha === undefined ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`;
+  }
+
+  const weatherState = {
+    label: WEATHER_STAGES[0].label,
+    intervalMult: WEATHER_STAGES[0].intervalMult,
+    speedMult: WEATHER_STAGES[0].speedMult,
+    radiusAdd: WEATHER_STAGES[0].radiusAdd,
+    skyTop: [...WEATHER_STAGES[0].skyTop],
+    skyBot: [...WEATHER_STAGES[0].skyBot],
+    cloudRGB: [...WEATHER_STAGES[0].cloudRGB],
+    cloudAlpha: WEATHER_STAGES[0].cloudAlpha
+  };
 
   let hiScore = Number(localStorage.getItem('dino_rain_hi') || 0);
   hiScoreEl.textContent = 'HI ' + String(Math.floor(hiScore)).padStart(5, '0') + 'm';
@@ -220,14 +291,25 @@
     dino.x = 240;
     dino.vx = 0;
     dino.runCycle = 0;
+    Object.assign(weatherState, {
+      label: WEATHER_STAGES[0].label,
+      intervalMult: WEATHER_STAGES[0].intervalMult,
+      speedMult: WEATHER_STAGES[0].speedMult,
+      radiusAdd: WEATHER_STAGES[0].radiusAdd,
+      skyTop: [...WEATHER_STAGES[0].skyTop],
+      skyBot: [...WEATHER_STAGES[0].skyBot],
+      cloudRGB: [...WEATHER_STAGES[0].cloudRGB],
+      cloudAlpha: WEATHER_STAGES[0].cloudAlpha
+    });
+    weatherEl.textContent = weatherState.label;
     initScenery();
     gameState = 'PLAYING';
   }
 
   function spawnDrop() {
     const difficulty = Math.min(1, distance / 1800);
-    const speedY = 230 + Math.random() * 160 + difficulty * 170;
-    const radius = 5 + Math.random() * 3.5;
+    const speedY = (230 + Math.random() * 160 + difficulty * 170) * weatherState.speedMult;
+    const radius = Math.max(3.5, 5 + Math.random() * 3.5 + weatherState.radiusAdd);
     // Spawn slightly past right edge when moving so rain covers the scrolling view
     const extraRight = Math.min(260, currentRainDriftX * 0.9);
     const spawnX = Math.random() * (W + extraRight);
@@ -284,6 +366,19 @@
       hiScoreEl.textContent = 'HI ' + String(Math.floor(hiScore)).padStart(5, '0') + 'm';
     }
 
+    // Smoothly progress weather phase with distance
+    const targetWeather = getWeatherStage(distance);
+    const wt = Math.min(1, dt * 1.6);
+    weatherState.label = targetWeather.label;
+    weatherState.intervalMult += (targetWeather.intervalMult - weatherState.intervalMult) * wt;
+    weatherState.speedMult += (targetWeather.speedMult - weatherState.speedMult) * wt;
+    weatherState.radiusAdd += (targetWeather.radiusAdd - weatherState.radiusAdd) * wt;
+    weatherState.skyTop = lerpArr(weatherState.skyTop, targetWeather.skyTop, wt);
+    weatherState.skyBot = lerpArr(weatherState.skyBot, targetWeather.skyBot, wt);
+    weatherState.cloudRGB = lerpArr(weatherState.cloudRGB, targetWeather.cloudRGB, wt);
+    weatherState.cloudAlpha += (targetWeather.cloudAlpha - weatherState.cloudAlpha) * wt;
+    weatherEl.textContent = weatherState.label;
+
     // Scroll clouds (parallax)
     for (const c of clouds) {
       c.x -= scrollSpeed * 0.18 * dt;
@@ -334,8 +429,9 @@
       if (markers[i].x < -60) markers.splice(i, 1);
     }
 
-    // Spawn raindrops
-    const spawnInterval = Math.max(0.065, 0.23 - Math.min(0.165, distance * 0.00011));
+    // Spawn raindrops (scaled by active weather mode)
+    const baseInterval = Math.max(0.065, 0.23 - Math.min(0.165, distance * 0.00011));
+    const spawnInterval = Math.max(0.035, baseInterval * weatherState.intervalMult);
     spawnTimer += dt;
     while (spawnTimer >= spawnInterval) {
       spawnTimer -= spawnInterval;
@@ -468,7 +564,7 @@
   }
 
   function drawCloud(c) {
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.fillStyle = rgbCss(weatherState.cloudRGB, weatherState.cloudAlpha);
     ctx.fillRect(c.x, c.y, c.w, 10);
     ctx.fillRect(c.x + 10, c.y - 7, c.w - 22, 8);
     ctx.fillRect(c.x + 18, c.y - 12, c.w - 38, 6);
@@ -496,10 +592,10 @@
   }
 
   function draw() {
-    // Sky gradient
+    // Sky gradient driven by current weather stage
     const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
-    skyGrad.addColorStop(0, '#cbd5e1');
-    skyGrad.addColorStop(1, '#e2e8f0');
+    skyGrad.addColorStop(0, rgbCss(weatherState.skyTop));
+    skyGrad.addColorStop(1, rgbCss(weatherState.skyBot));
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, W, GROUND_Y);
 
