@@ -132,6 +132,54 @@
   dogSprite.addEventListener('load', () => { dogSpriteReady = true; });
   dogSprite.src = 'assets/doughie-sprites.png';
 
+  // Audio begins after a player action, satisfying browser autoplay rules.
+  const sounds = {
+    rain: new Audio('assets/audio/rain-source/1.mp3'),
+    music: new Audio('assets/audio/smooth-instrumental-jazz.mp3'),
+    jump: new Audio('assets/audio/bark_3s.wav'),
+    gameOver: new Audio('assets/audio/game-over.mp3')
+  };
+  sounds.rain.loop = true;
+  sounds.rain.preload = 'auto';
+  sounds.rain.volume = 0;
+  sounds.music.loop = true;
+  sounds.music.preload = 'auto';
+  sounds.music.volume = 0.1;
+  sounds.jump.preload = 'auto';
+  sounds.jump.volume = 0.38;
+  sounds.gameOver.preload = 'auto';
+  sounds.gameOver.volume = 0.5;
+
+  function playSfx(sound) {
+    const instance = sound.cloneNode();
+    instance.volume = sound.volume;
+    instance.play().catch(() => {});
+  }
+
+  function startRainAudio() {
+    sounds.rain.play().catch(() => {});
+  }
+
+  function startMusicAudio() {
+    sounds.music.play().catch(() => {});
+  }
+
+  function setRainVolume() {
+    const rainVolumes = { DRY: 0, LIGHT: 0.12, STEADY: 0.23, HEAVY: 0.36 };
+    sounds.rain.volume = rainVolumes[weatherState.label] ?? 0;
+  }
+
+  function triggerGameOver() {
+    if (gameState !== 'PLAYING') return;
+    gameState = 'GAMEOVER';
+    sounds.rain.pause();
+    sounds.rain.currentTime = 0;
+    sounds.music.pause();
+    sounds.music.currentTime = 0;
+    playSfx(sounds.gameOver);
+    recordScore(Math.floor(distance));
+  }
+
   const W = canvas.width;
   const H = canvas.height;
   const GROUND_Y = 345;
@@ -218,8 +266,39 @@
     cloudAlpha: WEATHER_STAGES[0].cloudAlpha
   };
 
-  let hiScore = Number(localStorage.getItem('dino_rain_hi') || 0);
+  const LEADERBOARD_KEY = 'doughie_dash_leaderboard_v1';
+  const legacyHiScore = Number(localStorage.getItem('dino_rain_hi') || 0);
+  let leaderboard = loadLeaderboard();
+  let latestScoreIsNewBest = false;
+  let hiScore = leaderboard[0]?.score || legacyHiScore;
   hiScoreEl.textContent = 'HI ' + String(Math.floor(hiScore)).padStart(5, '0') + 'm';
+
+  function loadLeaderboard() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LEADERBOARD_KEY) || '[]');
+      if (Array.isArray(saved)) {
+        return saved
+          .filter((entry) => Number.isFinite(entry?.score) && entry.score >= 0)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 10);
+      }
+    } catch (_) {
+      // A malformed saved value should never prevent the game from starting.
+    }
+    return legacyHiScore > 0 ? [{ score: Math.floor(legacyHiScore) }] : [];
+  }
+
+  function recordScore(score) {
+    const previousBest = leaderboard[0]?.score || 0;
+    latestScoreIsNewBest = score > previousBest;
+    leaderboard.push({ score, achievedAt: Date.now() });
+    leaderboard.sort((a, b) => b.score - a.score);
+    leaderboard = leaderboard.slice(0, 10);
+    localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(leaderboard));
+    hiScore = leaderboard[0]?.score || 0;
+    localStorage.setItem('dino_rain_hi', String(hiScore));
+    hiScoreEl.textContent = 'HI ' + String(hiScore).padStart(5, '0') + 'm';
+  }
 
   let gameState = 'START'; // START | PLAYING | GAMEOVER
   let distance = 0;
@@ -362,6 +441,7 @@
     sprintBoost = 0;
     currentRainDriftX = 0;
     isStopped = false;
+    latestScoreIsNewBest = false;
     raindrops = [];
     splashes = [];
     obstacles = [];
@@ -385,6 +465,8 @@
     weatherEl.textContent = weatherState.label;
     initScenery();
     gameState = 'PLAYING';
+    startRainAudio();
+    startMusicAudio();
   }
 
   function spawnDrop() {
@@ -460,6 +542,7 @@
     weatherState.cloudRGB = lerpArr(weatherState.cloudRGB, targetWeather.cloudRGB, wt);
     weatherState.cloudAlpha += (targetWeather.cloudAlpha - weatherState.cloudAlpha) * wt;
     weatherEl.textContent = weatherState.label;
+    setRainVolume();
 
     // Scroll clouds (parallax)
     for (const c of clouds) {
@@ -592,8 +675,7 @@
 
       if (distX * distX + distY * distY < (d.r - 1.5) * (d.r - 1.5)) {
         addSplash(d.x, d.y);
-        gameState = 'GAMEOVER';
-        localStorage.setItem('dino_rain_hi', String(Math.floor(hiScore)));
+        triggerGameOver();
         break;
       }
 
@@ -623,8 +705,7 @@
         const ow = 20;
         const oh = 20;
         if (hbX < ox + ow && hbX + hbW > ox && hbY < oy + oh && hbY + hbH > oy) {
-          gameState = 'GAMEOVER';
-          localStorage.setItem('dino_rain_hi', String(Math.floor(hiScore)));
+          triggerGameOver();
           break;
         }
 
@@ -1047,19 +1128,42 @@
       ctx.fillText('JUMP 💩 TO DODGE · STOP UNDER TREES FOR RAIN COVER', W / 2, H / 2 + 36);
     } else if (gameState === 'GAMEOVER') {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-      ctx.fillRect(W / 2 - 210, H / 2 - 65, 420, 125);
+      ctx.fillRect(W / 2 - 190, 34, 380, 294);
       ctx.strokeStyle = '#535353';
       ctx.lineWidth = 2;
-      ctx.strokeRect(W / 2 - 210, H / 2 - 65, 420, 125);
+      ctx.strokeRect(W / 2 - 190, 34, 380, 294);
 
       ctx.fillStyle = '#535353';
       ctx.textAlign = 'center';
       ctx.font = 'bold 24px "Courier New", monospace';
-      ctx.fillText('Doughie needs a bath', W / 2, H / 2 - 20);
+      ctx.fillText('Doughie needs a bath', W / 2, 70);
       ctx.font = 'bold 16px "Courier New", monospace';
-      ctx.fillText('DISTANCE: ' + Math.floor(distance) + 'm', W / 2, H / 2 + 10);
+      ctx.fillText('DISTANCE: ' + Math.floor(distance) + 'm', W / 2, 98);
+      if (latestScoreIsNewBest) {
+        ctx.fillStyle = '#b45309';
+        ctx.font = 'bold 13px "Courier New", monospace';
+        ctx.fillText('NEW PERSONAL BEST!', W / 2, 120);
+        ctx.fillStyle = '#535353';
+      }
+
+      ctx.font = 'bold 15px "Courier New", monospace';
+      ctx.fillText('LOCAL LEADERBOARD', W / 2, 148);
+      const visibleScores = leaderboard.slice(0, 5);
       ctx.font = '14px "Courier New", monospace';
-      ctx.fillText('TAP ANY BUTTON TO RUN AGAIN', W / 2, H / 2 + 38);
+      ctx.textAlign = 'left';
+      for (let i = 0; i < visibleScores.length; i++) {
+        const y = 176 + i * 22;
+        const isCurrentScore = visibleScores[i].score === Math.floor(distance);
+        ctx.fillStyle = isCurrentScore ? '#b45309' : '#535353';
+        ctx.fillText(String(i + 1) + '.', W / 2 - 112, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(String(visibleScores[i].score).padStart(5, '0') + 'm', W / 2 + 112, y);
+        ctx.textAlign = 'left';
+      }
+      ctx.fillStyle = '#535353';
+      ctx.textAlign = 'center';
+      ctx.font = '14px "Courier New", monospace';
+      ctx.fillText('TAP ANY BUTTON TO RUN AGAIN', W / 2, 306);
     }
   }
 
@@ -1081,6 +1185,7 @@
     if (gameState === 'PLAYING' && dog.isGrounded) {
       dog.vy = JUMP_VELOCITY;
       dog.isGrounded = false;
+      playSfx(sounds.jump);
     }
   }
 
